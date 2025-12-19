@@ -204,14 +204,16 @@ CONTAINS
 
   CASE ( quarter_ss, squall2d_x, squall2d_y )
 
-   stretch_grid = .true.
-   delt = 3.
+   stretch_grid = .false.
+   delt = 0.
 !   z_scale = .40
    z_scale = 8000./config_flags%ztop
    pi = 2.*asin(1.0)
    write(6,*) ' pi is ',pi
-   nxc = (ide-ids)/2
-   nyc = (jde-jds)/2
+!   nxc = (ide-ids)/2
+!   nyc = (jde-jds)/2
+   nxc = 26   ! x index of bubble center
+   nyc = 25   ! y index of bubble center
 
   CASE (grav2d_x)
 
@@ -306,7 +308,7 @@ CONTAINS
 
   ideal_landmap: SELECT CASE ( model_config_rec%ideal_case )
 
-   CASE(hill2d_x, quarter_ss, squall2d_x, squall2d_y, grav2d_x)
+   CASE(hill2d_x, squall2d_x, squall2d_y, grav2d_x)
 
     CALL nl_set_mminlu(1,'    ')
     CALL nl_set_iswater(1,0)
@@ -375,6 +377,90 @@ CONTAINS
 
       END DO
    END DO
+
+   CASE(quarter_ss)
+    mminlu2 = ' '
+    mminlu2(1:4) = 'USGS'
+    CALL nl_set_mminlu(1, mminlu2)
+    CALL nl_set_iswater(1,0)
+    CALL nl_set_cen_lat(1,40.)
+    CALL nl_set_cen_lon(1,-105.)
+    CALL nl_set_truelat1(1,0.)
+    CALL nl_set_truelat2(1,0.)
+    CALL nl_set_moad_cen_lat (1,0.)
+    CALL nl_set_stand_lon (1,0.)
+    CALL nl_set_pole_lon (1,0.)
+    CALL nl_set_pole_lat (1,90.)
+    CALL nl_set_map_proj(1,0)
+    CALL nl_get_iswater(1,grid%iswater)
+
+!  here we initialize data that currently is not initialized
+!  in the input data
+
+    DO j = jts, jte
+      DO i = its, ite
+         grid%msft(i,j)     = 1.
+         grid%msfu(i,j)     = 1.
+         grid%msfv(i,j)     = 1.
+         grid%msftx(i,j)    = 1.
+         grid%msfty(i,j)    = 1.
+         grid%msfux(i,j)    = 1.
+         grid%msfuy(i,j)    = 1.
+         grid%msfvx(i,j)    = 1.
+         grid%msfvy(i,j)    = 1.
+         grid%msfvx_inv(i,j)= 1.
+         grid%sina(i,j)     = 0.
+         grid%cosa(i,j)     = 1.
+         grid%e(i,j)        = 0.
+         grid%xlat(i,j)     = 40.
+         grid%f(i,j)        = 0.
+         grid%xlong(i,j)     = -100.
+         grid%xland(i,j)     = 1.
+         grid%lu_index(i,j)  = 3
+         grid%tsk(i,j) = 295.0
+         grid%tmn(i,j) = 297.28
+      END DO
+   END DO
+
+! for Noah LSM, additional variables need to be initialized
+!
+!   convrad_masked_fields : SELECT CASE ( model_config_rec%sf_surface_physics(grid%id) )
+!
+!      CASE (SLABSCHEME)
+!
+!      CASE (LSMSCHEME)
+!
+!        DO j = jts , MIN(jde-1,jte)
+!           DO i = its , MIN(ide-1,ite)
+!              IF (grid%xland(i,j) .lt. 1.5) THEN
+!                 grid%vegfra(i,j) = 50.
+!                 grid%canwat(i,j) = 0.
+!                 grid%ivgtyp(i,j) = 18
+!                 grid%isltyp(i,j) = 8
+!                 grid%xice(i,j) = 0.
+!                 grid%snow(i,j) = 0.
+!              ELSE
+!                 grid%vegfra(i,j) = 0.
+!                 grid%canwat(i,j) = 0.
+!                 grid%ivgtyp(i,j) = 16
+!                 grid%isltyp(i,j) = 14
+!                 grid%xice(i,j) = 0.
+!                 grid%snow(i,j) = 0.
+!              ENDIF
+!           END DO
+!        END DO
+!
+!      CASE (RUCLSMSCHEME)
+!
+!   END SELECT convrad_masked_fields
+! Process the soil; note that there are some things hard-wired into share/module_soil_pre.F
+      CALL process_soil_ideal(grid%xland,grid%xice,grid%vegfra,grid%snow,grid%canwat, &
+                     grid%ivgtyp,grid%isltyp,grid%tslb,grid%smois, &
+                     grid%tsk,grid%tmn,grid%zs,grid%dzs,model_config_rec%num_soil_layers, &
+                     model_config_rec%sf_surface_physics(grid%id), &
+                                   ids,ide, jds,jde, kds,kde,&
+                                   ims,ime, jms,jme, kms,kme,&
+                                   its,ite, jts,jte, kts,kte )
 
    CASE(convrad)
     mminlu2 = ' '
@@ -1093,10 +1179,10 @@ CONTAINS
   write(6,*) ' delt for perturbation ',delt
 
   DO J = jts, min(jde-1,jte)
-    yrad = config_flags%dy*float(j-nyc)/10000.
+    yrad = config_flags%dy*float(j-nyc)/18000.
 !   yrad = 0.
     DO I = its, min(ide-1,ite)
-      xrad = config_flags%dx*float(i-nxc)/10000.
+      xrad = config_flags%dx*float(i-nxc)/18000.
 !     xrad = 0.
       DO K = 1, kte-1
 
@@ -1106,7 +1192,7 @@ CONTAINS
 
         zrad = 0.5*(grid%ph_1(i,k,j)+grid%ph_1(i,k+1,j)  &
                    +grid%phb(i,k,j)+grid%phb(i,k+1,j))/g
-        zrad = (zrad-1500.)/1500.
+        zrad = (zrad-0.)/2500.
         RAD=SQRT(xrad*xrad+yrad*yrad+zrad*zrad)
         IF(RAD <= 1.) THEN
            grid%t_1(i,k,j)=grid%t_1(i,k,j)+delt*COS(.5*PI*RAD)**2
@@ -1591,7 +1677,7 @@ CONTAINS
   CALL wrf_dm_bcast_real( grid%z_base , kte )
 
   ideal_surfacet: SELECT CASE ( model_config_rec%ideal_case )
-  CASE(hill2d_x, quarter_ss, squall2d_x, squall2d_y, grav2d_x, b_wave)
+  CASE(hill2d_x, squall2d_x, squall2d_y, grav2d_x, b_wave)
   DO J = jts, min(jde-1,jte)
   DO I = its, min(ide-1,ite)
      thtmp   = grid%t_2(i,1,j)+t0
@@ -1608,6 +1694,8 @@ CONTAINS
      grid%tmn(I,J)=grid%tsk(I,J)-0.5
   ENDDO
   ENDDO
+
+  CASE(quarter_ss)
 
   CASE(seabreeze2d_x)
   DO J = jts, min(jde-1,jte)
